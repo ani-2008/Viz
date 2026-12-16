@@ -2,7 +2,7 @@ CC= gcc
 CFLAGS = -Wall -Wextra -g
 
 ifeq ($(OS),Windows_NT)
-    LDFLAGS = -lmingw32 -lSDL2
+    LDFLAGS = -lmingw32 -lSDL2main -lSDL2
     TARGET = build/main.exe
 else
     LDFLAGS = -lSDL2 -lm -lpthread -ldl 
