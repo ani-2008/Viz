@@ -23,16 +23,20 @@ int main(int argc, char *argv[]) {
 	}
 	
 	// Initialize variables
+	int width = 1000;
+	int height = 600;
+	int running = 1, flag = 0;
+
 	ma_device_config device_config;
 	ma_device device;
 	ma_decoder decoder;
 	ma_decoder_config decoder_config;
-	int running = 1, flag = 0;
-	SDL_Event event;
-	SDL_Window *window;
-	SDL_Renderer *renderer;
 	ma_result result;
 
+	SDL_Window *window;
+	SDL_Renderer *renderer;
+	SDL_Event event;
+	
 	// decoder
 	decoder_config = ma_decoder_config_init(ma_format_f32, 2, 0);
 	result = ma_decoder_init_file(argv[1], &decoder_config, &decoder);
@@ -64,24 +68,27 @@ int main(int argc, char *argv[]) {
     window = SDL_CreateWindow(
         "Viz",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        800, 600,
+        width, height,
         SDL_WINDOW_SHOWN
     );
 
 	// Initialize SDL renderer
 	renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
 	
-	// main loop
-
+	// play audio 
 	if (ma_device_start(&device) != MA_SUCCESS) {
 		printf("failed to start playback device\n");
 		ma_device_uninit(&device);
 		ma_decoder_uninit(&decoder);
 		return -1;
 	}
+	
 	printf("Audio playing...\n");
+	// main loop
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+	SDL_Rect rect = {500, 600, 25, 100};
 	while(running) {
-	    while(SDL_PollEvent(&event)) {
+		while(SDL_PollEvent(&event)) {
 			if(event.type == SDL_QUIT) {
 				running = 0;
 			} else if(event.type == SDL_KEYDOWN) {
@@ -101,6 +108,20 @@ int main(int argc, char *argv[]) {
 				}
 			}
 		}
+
+		rect.h -= 5;
+	
+		SDL_RenderClear(renderer);
+		
+		SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+		SDL_RenderFillRect(renderer, &rect);
+		
+
+		SDL_RenderPresent(renderer);
+		SDL_RenderClear(renderer);
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+
+		SDL_Delay(50);
 	}
 	ma_device_uninit(&device);
 	ma_decoder_uninit(&decoder);
