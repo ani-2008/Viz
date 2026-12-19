@@ -3,10 +3,10 @@ CFLAGS = -Wall -Wextra -g
 
 ifeq ($(OS),Windows_NT)
     LDFLAGS = -lmingw32 -lSDL2main -lSDL2
-    TARGET = build/main.exe
+    TARGET = build/viz.exe
 else
     LDFLAGS = -lSDL2 -lm -lpthread -ldl 
-    TARGET = build/main
+    TARGET = build/viz
 endif
 
 all : $(TARGET)
