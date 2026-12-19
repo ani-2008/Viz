@@ -183,9 +183,7 @@ int main(int argc, char *argv[]) {
 		start_bin[b] = (int)start;
 		end_bin[b] = (int)end;
 	}
-	for(int k = 0; k < NUM_BARS; k++) {
-		printf("(%d,%d)\n",start_bin[k],end_bin[k]);
-	}
+
 	while(running) {
 		while(SDL_PollEvent(&event)) {
 			if(event.type == SDL_QUIT) {
