@@ -1,7 +1,24 @@
+#include <SDL2/SDL_render.h>
 #define MINIAUDIO_IMPLEMENTATION
 #include <SDL2/SDL.h>
 #include "../include/miniaudio.h"
 #include <stdio.h>
+#include <math.h>
+#include <string.h>
+
+#define BUFF_SIZE 8192
+#define FFT_SIZE 1024
+#define PI 3.14159265358979323846
+
+typedef struct {
+	float re;
+	float img;
+} Complex;
+
+float buffer[BUFF_SIZE] = {0.0f};
+Complex windowed[FFT_SIZE];
+Complex fft_out[FFT_SIZE]; 
+volatile int position = 0;
 
 void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 framecount)
 {
@@ -11,8 +28,70 @@ void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uin
 	}
 
 	ma_data_source_read_pcm_frames(data_source, pOutput, framecount, NULL);
+	ma_uint32 channels = pDevice->playback.channels;
+	for(ma_uint32 i = 0 ; i < framecount ; i++) {
+		float left = ((float*)pOutput)[i*channels];
+		float right = ((float*)pOutput)[i*channels+1];
+		
+		position++;
+		position = position % BUFF_SIZE;
+		
+		buffer[position] = left + right / 2.0;
+	}
 
 	(void)pInput;
+}
+
+void hann_window()
+{
+	int position_temp = position;
+	int start = ( (position_temp - FFT_SIZE) + BUFF_SIZE ) % BUFF_SIZE;
+	for(int i = 0; i < FFT_SIZE; i++) {
+		windowed[i].re = buffer[(start + i) % BUFF_SIZE] * ( 0.5 * ( 1 - cos( (2 * PI * i) / (double) FFT_SIZE) ) ) ;
+		windowed[i].img = 0;
+	}
+}
+
+void radix2_fft(Complex *inp, Complex *out, int N)
+{
+	if(N == 1) {
+		out[0] = inp[0];
+	} else {
+		Complex even[N/2];
+		int even_count = 0, odd_count = 0;
+		Complex odd[N/2];
+
+		for(int i = 0; i < N; i+=2) {
+			even[even_count] = inp[i];
+			even_count++;
+		}
+		for(int i = 1; i < N; i+=2) {
+			odd[odd_count] = inp[i];
+			odd_count++;
+		}
+		radix2_fft(even,even, N/2);
+		radix2_fft(odd,odd, N/2);
+		Complex omega, t;
+
+
+		for(int k = 0; k < N/2; k++) {
+			omega.re = cos(2*PI*k/N);
+			omega.img = -sin(2*PI*k/N);
+			
+			t.re = (omega.re * odd[k].re) - (omega.img * odd[k].img);
+			t.img = (omega.re * odd[k].img) + (omega.img * odd[k].re);
+			
+			out[k].re = even[k].re + t.re;
+			out[k].img = even[k].img + t.img;
+
+			out[k+N/2].re = even[k].re - t.re;
+			out[k+N/2].img = even[k].img - t.img;
+		}
+	
+	}
+
+	
+
 }
 
 int main(int argc, char *argv[]) {
@@ -21,11 +100,13 @@ int main(int argc, char *argv[]) {
 		printf("No input file\n");
 		return -1;
 	}
-	
+
 	// Initialize variables
 	int width = 1000;
 	int height = 600;
-	int running = 1, flag = 0;
+	int running = 1, paused = 0;
+	
+	float dB[512] = {0};
 
 	ma_device_config device_config;
 	ma_device device;
@@ -36,14 +117,15 @@ int main(int argc, char *argv[]) {
 	SDL_Window *window;
 	SDL_Renderer *renderer;
 	SDL_Event event;
-	
+
 	// decoder
 	decoder_config = ma_decoder_config_init(ma_format_f32, 2, 0);
 	result = ma_decoder_init_file(argv[1], &decoder_config, &decoder);
 	if( result != MA_SUCCESS) {
-		printf("Failed to initialize decoder\n");
+		printf("[ERROR] Failed to initialize decoder\n");
 		return -1;
 	}
+	printf("[INFO] Decoder initialized sucessfully\n");
 
 	// Initialize device config
 	device_config = ma_device_config_init(ma_device_type_playback);
@@ -58,11 +140,13 @@ int main(int argc, char *argv[]) {
 		ma_decoder_uninit(&decoder);
 		return -1;
 	}
+	printf("[INFO] Playback device configured and initialized \n");
 
 	// Initialize SDL
 	if (SDL_Init(SDL_INIT_VIDEO) < 0) {
         return 1;
     }
+	printf("[INFO] SDL initialized sucessfully\n");
 
 	// Initialize SDL Window
     window = SDL_CreateWindow(
@@ -71,10 +155,11 @@ int main(int argc, char *argv[]) {
         width, height,
         SDL_WINDOW_SHOWN
     );
+	printf("[INFO] Window created\n");
 
 	// Initialize SDL renderer
 	renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
-	
+
 	// play audio 
 	if (ma_device_start(&device) != MA_SUCCESS) {
 		printf("failed to start playback device\n");
@@ -82,11 +167,11 @@ int main(int argc, char *argv[]) {
 		ma_decoder_uninit(&decoder);
 		return -1;
 	}
+	printf("[INFO] Playing audio - %s...\n", argv[1]);
 	
-	printf("Audio playing...\n");
 	// main loop
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-	SDL_Rect rect = {500, 600, 25, 100};
+
 	while(running) {
 		while(SDL_PollEvent(&event)) {
 			if(event.type == SDL_QUIT) {
@@ -95,13 +180,14 @@ int main(int argc, char *argv[]) {
 				if(event.key.repeat == 0) {
 					switch(event.key.keysym.sym) {
 						case  SDLK_SPACE:
-							if(!flag) {
+							if(!paused) {
 								ma_device_stop(&device);
-								flag = 1;
+								paused = 1;
+								memset(buffer,0.0,sizeof(buffer));	
 								break;
 							} else {
 								ma_device_start(&device);
-								flag = 0;
+								paused = 0;
 								break;
 							}
 					}
@@ -109,20 +195,42 @@ int main(int argc, char *argv[]) {
 			}
 		}
 
-		rect.h -= 5;
-	
+		hann_window();
+		radix2_fft(windowed, fft_out, FFT_SIZE);
+		
+		// convert to dB and normalize it
+		for(int i =  0 ; i < FFT_SIZE/2; i++) {
+			float real = fft_out[i].re;
+			float img = fft_out[i].img;
+			float mag = (sqrt( (real * real) + (img * img))) / (float)(FFT_SIZE);
+			float db_val = 20 * log10(mag+0.000001);
+			float normalized = (db_val + 80) / 70;
+			float smoothing = (normalized > dB[i])? 0.5f : 0.15f;
+
+			dB[i] += (normalized - dB[i]) * smoothing;
+
+		}
+
+		SDL_SetRenderDrawColor(renderer,0,0,0,255);
 		SDL_RenderClear(renderer);
-		
-		SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
-		SDL_RenderFillRect(renderer, &rect);
-		
+
+		for(int i = 0; i < 64; i++) {
+			SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+			int x = i * 15 + 20;
+			float val = dB[i];
+			if(val < 0.0) val = 0.0f;
+			if(val > 1.0) val = 1.0f;
+			float height = val * 400 + 2;
+			float y = 500-height;
+			int width = 10 ;
+			SDL_Rect rect = {x,y,width,height};
+			SDL_RenderFillRect(renderer, &rect);
+		}
 
 		SDL_RenderPresent(renderer);
-		SDL_RenderClear(renderer);
-		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-
-		SDL_Delay(50);
+		SDL_Delay(16);
 	}
+	printf("[INFO] Exiting\n");
 	ma_device_uninit(&device);
 	ma_decoder_uninit(&decoder);
 	SDL_DestroyRenderer(renderer);
