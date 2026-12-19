@@ -7,7 +7,8 @@
 #include <string.h>
 
 #define BUFF_SIZE 8192
-#define FFT_SIZE 1024
+#define FFT_SIZE 2048
+#define NUM_BARS 48
 #define PI 3.14159265358979323846
 
 typedef struct {
@@ -102,11 +103,11 @@ int main(int argc, char *argv[]) {
 	}
 
 	// Initialize variables
-	int width = 1000;
+	int width = 1240;
 	int height = 600;
 	int running = 1, paused = 0;
 	
-	float dB[512] = {0};
+	float dB[FFT_SIZE/2] = {0};
 
 	ma_device_config device_config;
 	ma_device device;
@@ -172,6 +173,19 @@ int main(int argc, char *argv[]) {
 	// main loop
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 
+	int start_bin[NUM_BARS] = {0.0f};
+	int end_bin[NUM_BARS] = {0.0f};
+	
+	for(int b = 0; b < NUM_BARS; b++) {
+		float start = roundf(12*powf(1.068,(float)b));
+		float end = roundf(12*powf(1.068, (float)(b+1)));
+		if(end <= start) { end = start + 1; };
+		start_bin[b] = (int)start;
+		end_bin[b] = (int)end;
+	}
+	for(int k = 0; k < NUM_BARS; k++) {
+		printf("(%d,%d)\n",start_bin[k],end_bin[k]);
+	}
 	while(running) {
 		while(SDL_PollEvent(&event)) {
 			if(event.type == SDL_QUIT) {
@@ -199,12 +213,15 @@ int main(int argc, char *argv[]) {
 		radix2_fft(windowed, fft_out, FFT_SIZE);
 		
 		// convert to dB and normalize it
-		for(int i =  0 ; i < FFT_SIZE/2; i++) {
+		for(int i =  1 ; i < FFT_SIZE/2; i++) {
 			float real = fft_out[i].re;
 			float img = fft_out[i].img;
 			float mag = (sqrt( (real * real) + (img * img))) / (float)(FFT_SIZE);
 			float db_val = 20 * log10(mag+0.000001);
-			float normalized = (db_val + 80) / 70;
+			db_val += 1.5 * log2(i);
+			float normalized = (db_val + 45) / 45;
+			if(normalized < 0.0) normalized = 0.0f;
+			if(normalized > 1.0) normalized = 1.0f;
 			float smoothing = (normalized > dB[i])? 0.5f : 0.15f;
 
 			dB[i] += (normalized - dB[i]) * smoothing;
@@ -214,17 +231,23 @@ int main(int argc, char *argv[]) {
 		SDL_SetRenderDrawColor(renderer,0,0,0,255);
 		SDL_RenderClear(renderer);
 
-		for(int i = 0; i < 64; i++) {
+		for(int b = 0; b < 48; b++) {
+			float val = 0;
 			SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
-			int x = i * 15 + 20;
-			float val = dB[i];
+			for(int i = start_bin[b]; i <= end_bin[b]; i++) {
+				if (dB[i] > val) { val = dB[i];}
+			}
+			int x = (b) * 25 + 20;
+
 			if(val < 0.0) val = 0.0f;
 			if(val > 1.0) val = 1.0f;
+			
 			float height = val * 400 + 2;
 			float y = 500-height;
-			int width = 10 ;
+			int width = 20 ;
 			SDL_Rect rect = {x,y,width,height};
 			SDL_RenderFillRect(renderer, &rect);
+
 		}
 
 		SDL_RenderPresent(renderer);
