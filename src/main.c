@@ -137,7 +137,7 @@ int main(int argc, char *argv[]) {
 	device_config.pUserData = &decoder;
 	
 	if(ma_device_init(NULL, &device_config, &device) != MA_SUCCESS) {
-		printf("failed to open playback device\n");
+		printf("[ERROR] Failed to open playback device\n");
 		ma_decoder_uninit(&decoder);
 		return -1;
 	}
@@ -163,7 +163,7 @@ int main(int argc, char *argv[]) {
 
 	// play audio 
 	if (ma_device_start(&device) != MA_SUCCESS) {
-		printf("failed to start playback device\n");
+		printf("[ERROR] Failed to start playback device\n");
 		ma_device_uninit(&device);
 		ma_decoder_uninit(&decoder);
 		return -1;
